@@ -37,7 +37,7 @@ pipeline {
                                           usernameVariable: 'USER',
                                           passwordVariable: 'PASS')]) {
           bat """
-            echo %PASS% | docker login -u %USER% --password-stdin
+            echo %PASS%| docker login -u %USER% --password-stdin || exit /b 1
             docker tag %IMAGE%:%TAG% %IMAGE%:latest
             docker push %IMAGE%:%TAG%
             docker push %IMAGE%:latest
