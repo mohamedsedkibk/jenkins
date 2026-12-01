@@ -1,41 +1,54 @@
 pipeline {
-    agent any
-    options { timestamps() }
-    stages {
-        stage('Cloner le depot') {
-            steps {
-                git url: 'https://github.com/mohamedsedkibk/jenkins.git',
-                    branch: 'master',
-                    credentialsId: 'github-token'
-            }
-        }
-        stage('Etape 1 : Verification du depot') {
-            steps {
-                bat 'echo === Etape 1 : Verification du depot ==='
-                bat 'git status'
-            }
-        }
-        stage('Etape 2 : Afficher le contenu du projet') {
-            steps {
-                bat 'echo === Etape 2 : Afficher le contenu du projet ==='
-                bat 'dir'
-            }
-        }
-        stage('Etape 3 : Simuler un deploiement local') {
-            steps {
-                bat 'echo === Etape 3 : Simuler un deploiement local ==='
-                bat 'echo Le fichier index.html est pret a etre affiche'
-            }
-        }
-        stage('Etape 4 : Fin du build') {
-            steps {
-                bat 'echo === Etape 4 : Fin du build ==='
-                bat 'echo SUCCESS'
-            }
-        }
+  agent any
+  options { timestamps() }
+
+  environment {
+    IMAGE = 'mohamedsedkiboukadida/monapp'
+    TAG   = "build-${env.BUILD_NUMBER}"
+  }
+
+  stages {
+    stage('Checkout') {
+      steps { checkout scm }
     }
-    post {
-        success { echo 'Build OK' }
-        failure { echo 'Build KO' }
+
+    stage('Docker Build') {
+      steps {
+        bat 'docker version'
+        bat "docker build -t %IMAGE%:%TAG% ."
+      }
     }
+
+    stage('Smoke Test') {
+      steps {
+        bat """
+          docker rm -f monapp_test 2>nul || ver > nul
+          docker run -d --name monapp_test -p 8081:80 %IMAGE%:%TAG%
+          ping -n 3 127.0.0.1 > nul
+          curl -I http://localhost:8081 | find "200 OK"
+          docker rm -f monapp_test
+        """
+      }
+    }
+
+    stage('Push (Docker Hub)') {
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub-creds',
+                                          usernameVariable: 'USER',
+                                          passwordVariable: 'PASS')]) {
+          bat """
+            echo %PASS% | docker login -u %USER% --password-stdin
+            docker tag %IMAGE%:%TAG% %IMAGE%:latest
+            docker push %IMAGE%:%TAG%
+            docker push %IMAGE%:latest
+          """
+        }
+      }
+    }
+  }
+
+  post {
+    success { echo 'Build+Test+Push OK' }
+    failure { echo 'Build/Tests/Push KO' }
+  }
 }
